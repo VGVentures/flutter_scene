@@ -41,6 +41,7 @@ class GpuCapabilities {
     this.externalColorTargets = false,
     this.liveTextureImages = false,
     this.multipleColorAttachments = true,
+    this.depthOnlyRenderTargets = false,
   });
 
   /// A rendered texture can be handed to Flutter as a `ui.Image` without a
@@ -83,6 +84,14 @@ class GpuCapabilities {
   /// there, or stay off.
   final bool multipleColorAttachments;
 
+  /// A render target may have a depth-stencil attachment and no color
+  /// attachment, which is what a depth-only pass (one whose only output is
+  /// the depth buffer a later pass loads) needs to skip writing color.
+  ///
+  /// False where it is not known to hold on every device; a pass then
+  /// attaches a color target it does not need.
+  final bool depthOnlyRenderTargets;
+
   /// The tier these capabilities add up to.
   GpuHostTier get hostTier {
     if (!textureToImage && !presentAsImage) return GpuHostTier.headless;
@@ -96,5 +105,6 @@ class GpuCapabilities {
       'imageToTexture: $imageToTexture, presentAsImage: $presentAsImage, '
       'compute: $compute, externalColorTargets: $externalColorTargets, '
       'liveTextureImages: $liveTextureImages, '
-      'multipleColorAttachments: $multipleColorAttachments)';
+      'multipleColorAttachments: $multipleColorAttachments, '
+      'depthOnlyRenderTargets: $depthOnlyRenderTargets)';
 }

@@ -574,17 +574,18 @@ final class WebGlContext extends GpuContext {
   // dropped without a release, and evicts the least recently used so a frame's
   // working set stays resident.
   static const _framebufferCacheCapacity = 256;
+  // A null color in the record key is a depth-only framebuffer.
   final Map<Object, web.WebGLFramebuffer> _framebufferCache = {};
 
   web.WebGLFramebuffer _framebufferFor(
-    Texture color,
+    Texture? color,
     int mipLevel,
     int slice,
     Texture? depth,
     web.WebGLFramebuffer Function() create,
   ) {
     assert(
-      color.isValid && (depth?.isValid ?? true),
+      (color?.isValid ?? true) && (depth?.isValid ?? true),
       'A released Texture was used as a render target.',
     );
     return _framebufferForKey((color, mipLevel, slice, depth), create);

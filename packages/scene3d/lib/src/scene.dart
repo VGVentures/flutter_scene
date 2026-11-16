@@ -1040,6 +1040,27 @@ base class Scene implements SceneGraph {
   /// {@category Lighting and environment}
   bool punctualLightClustering = true;
 
+  /// Whether the scene pass depth-tests against the depth prepass's buffer
+  /// instead of clearing one of its own, so a fragment behind opaque
+  /// geometry is rejected before it is shaded.
+  ///
+  /// The scene pass sorts opaque draws by pipeline and material, not by
+  /// depth. A tile-based GPU driven directly (Metal on Apple hardware)
+  /// removes the hidden fragments itself; through WebGL nothing does, and
+  /// each one runs the full lit shader. Loading the prepass depth costs one
+  /// stored depth attachment and removes that work.
+  ///
+  /// While set, every frame without MSAA runs a depth prepass at the scene's
+  /// resolution, whether or not an effect reads depth. With nothing reading
+  /// linear depth (no ambient occlusion, reflections, temporal
+  /// anti-aliasing or scene depth input), the prepass writes depth only, with
+  /// no color target where the backend allows it. With half-resolution
+  /// ambient occlusion the prepass stays at full resolution and the
+  /// occlusion chain subsamples it. Has no effect with MSAA. Defaults to
+  /// true on the web.
+  /// {@category Rendering}
+  bool reuseDepthPrepass = kIsWeb;
+
   /// How many frames of GPU work may be outstanding before a screen view
   /// presents its previous image again instead of encoding a new frame.
   ///
@@ -5712,7 +5733,7 @@ base class Scene implements SceneGraph {
         light != null &&
         light.contactShadows &&
         (lightDirection ?? light.direction).length2 > 0.0;
-    final wantDepthPrepass =
+    final wantLinearDepth =
         bindSceneDepth ||
         wantCustomNormals ||
         wantSsr ||
@@ -5721,6 +5742,17 @@ base class Scene implements SceneGraph {
         ambientOcclusion.enabled ||
         wantContactShadows ||
         wantCustomDepth;
+    // The scene pass depth-tests against the prepass's depth (see
+    // reuseDepthPrepass), so the prepass runs for that alone when nothing
+    // reads linear depth, at full resolution, without a color target where
+    // the backend allows it. A linear-color capture keeps its old cost, and a
+    // capture that leaves nodes out keeps its own depth.
+    final reusePrepassForScene =
+        reuseDepthPrepass &&
+        !enableMsaa &&
+        !captureLinearColor &&
+        (excludeNodes == null || excludeNodes.isEmpty);
+    final wantDepthPrepass = wantLinearDepth || reusePrepassForScene;
     final aoSvgfState = wantAoSvgf
         ? (_aoSvgfStateFor(view, viewIndex)..prepareForFrame(_svgfRenderFrame))
         : null;
@@ -5783,8 +5815,11 @@ base class Scene implements SceneGraph {
         // material sampling scene depth reads it as an image, so it also gets
         // full resolution; a reduced prepass stair-steps every depth-driven
         // edge it draws.
+        // A prepass the scene pass reuses must match it, so it stays at full
+        // resolution and the occlusion chain subsamples it to its own size.
         final depthDimensions =
             (wantAo &&
+                !reusePrepassForScene &&
                 !ambientOcclusion.depthMipChain &&
                 !enableTaa &&
                 !wantVelocity &&
@@ -5813,9 +5848,12 @@ base class Scene implements SceneGraph {
             writeVelocity: wantVelocity,
             // The translucent depth patch depth-tests against this
             // attachment. Storing it (a non-transient attachment plus store
-            // bandwidth) is paid whenever the patch is wanted, or when
-            // DepthPrepass falls back to a separate VelocityPass.
-            keepDepthStencil: patchTranslucentDepth,
+            // bandwidth) is paid whenever the patch is wanted, when
+            // DepthPrepass falls back to a separate VelocityPass, or when the
+            // scene pass depth-tests against it.
+            keepDepthStencil: reusePrepassForScene || patchTranslucentDepth,
+            depthShaderRead: reusePrepassForScene,
+            writeLinearDepth: wantLinearDepth || patchTranslucentDepth,
             cameraRight: cameraRight,
             cameraUp: cameraUp,
             cullingPlanes: view.cullingPlanes,
@@ -5941,6 +5979,7 @@ base class Scene implements SceneGraph {
         environmentTransform: environmentTransform,
         skybox: skybox,
         enableMsaa: enableMsaa,
+        loadPrepassDepth: reusePrepassForScene,
         directionalLight: light,
         directionalLightDirection: lightDirection,
         hemisphereSh: renderScene.activeHemisphereSh(

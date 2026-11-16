@@ -125,7 +125,9 @@ class ScenePass extends RenderGraphPass {
     bool loadExternalDepth = false,
     bool disableDepth = false,
     bool isSubScene = false,
+    bool loadPrepassDepth = false,
   }) : _debugView = debugView,
+       _loadPrepassDepth = loadPrepassDepth,
        _holdShadowVariant = holdShadowVariant,
        _hasColoredShadowTransmission = hasColoredShadowTransmission,
        _primaryView = primaryView,
@@ -234,6 +236,10 @@ class ScenePass extends RenderGraphPass {
   final int _maxCaptureBatches;
   final bool _bindSceneDepth;
   final bool _suppressPlanarReflections;
+
+  // Depth-test against the depth prepass's kept buffer instead of a cleared
+  // one. See Scene.reuseDepthPrepass.
+  final bool _loadPrepassDepth;
   final double _time;
   final List<Plane> _cullingPlanes;
   // Replaces the camera's frustum for culling when set (a view group's
@@ -325,23 +331,42 @@ class ScenePass extends RenderGraphPass {
     // Shader-read usage is a separate question and only the capture path
     // samples it.
     final keepDepth = capture || _displayReferredLayer;
+    // The prepass rasterized the same opaque geometry with the same camera
+    // transform, so its depth already holds the nearest surface per pixel.
+    // Testing against it rejects every hidden fragment before the lit shader
+    // runs. It must match this pass's size and sample count, and this pass
+    // must own its depth: a sub-scene or an external depth is another view.
+    final prepassDepth =
+        _loadPrepassDepth &&
+            !_enableMsaa &&
+            !_disableDepth &&
+            !_isSubScene &&
+            _externalDepth == null
+        ? context.blackboard.get<gpu.Texture>(kPrepassDepthStencilBlackboardKey)
+        : null;
+    final reusePrepassDepth =
+        prepassDepth != null &&
+        prepassDepth.width == width &&
+        prepassDepth.height == height;
     final subPrefix = _isSubScene ? 'sub_' : '';
     final gpu.Texture? depth = _disableDepth
         ? null
         : (_externalDepth ??
-              context.texturePool.acquire(
-                TransientTextureDescriptor(
-                  width: width,
-                  height: height,
-                  format: depthRasterOf(_camera).depthStencilFormat,
-                  sampleCount: _enableMsaa ? 4 : 1,
-                  storageMode: keepDepth
-                      ? gpu.StorageMode.devicePrivate
-                      : gpu.StorageMode.deviceTransient,
-                  enableShaderReadUsage: capture,
-                  debugName: '${subPrefix}scene_depth',
-                ),
-              ));
+              (reusePrepassDepth
+                  ? prepassDepth
+                  : context.texturePool.acquire(
+                      TransientTextureDescriptor(
+                        width: width,
+                        height: height,
+                        format: depthRasterOf(_camera).depthStencilFormat,
+                        sampleCount: _enableMsaa ? 4 : 1,
+                        storageMode: keepDepth
+                            ? gpu.StorageMode.devicePrivate
+                            : gpu.StorageMode.deviceTransient,
+                        enableShaderReadUsage: capture,
+                        debugName: '${subPrefix}scene_depth',
+                      ),
+                    )));
     // Screen-reading translucent batches alternate between these targets so
     // each batch can sample the fully composed color behind it.
     final alternateColor = capture
@@ -397,7 +422,7 @@ class ScenePass extends RenderGraphPass {
           ? null
           : gpu.DepthStencilAttachment(
               texture: depth,
-              depthLoadAction: _loadExternalDepth
+              depthLoadAction: _loadExternalDepth || reusePrepassDepth
                   ? gpu.LoadAction.load
                   : gpu.LoadAction.clear,
               depthClearValue: depthRasterOf(_camera).clearDepth,

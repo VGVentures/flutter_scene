@@ -14,7 +14,9 @@ const String _staleBundleHint =
 
 final class WebGlRenderPass extends RenderPass {
   WebGlRenderPass._(this._gpuContext, this._target)
-    : _flipY = !_target.colorAttachments.first.texture.webGl.isExternal {
+    : _flipY =
+          _target.colorAttachments.isEmpty ||
+          !_target.colorAttachments.first.texture.webGl.isExternal {
     _bindFramebuffer();
     final gl = _gpuContext._gl;
     // A scissor is per pass too, and would clip the load action's clear.
@@ -98,7 +100,8 @@ final class WebGlRenderPass extends RenderPass {
     final colorAttachments = _target.colorAttachments;
 
     if (colorAttachments.isEmpty) {
-      throw Exception('RenderTarget must have at least one color attachment');
+      _bindDepthOnlyFramebuffer();
+      return;
     }
     final depth = _target.depthStencilAttachment?.texture;
     if ((_target.depthStencilAttachment?.slice ?? 0) != 0) {
@@ -199,6 +202,52 @@ final class WebGlRenderPass extends RenderPass {
           .toInt(),
       _targetHeight,
     );
+  }
+
+  /// Binds a framebuffer with a depth-stencil attachment and no color, for a
+  /// pass whose only output is depth (GpuCapabilities.depthOnlyRenderTargets).
+  void _bindDepthOnlyFramebuffer() {
+    final gl = _gpuContext._gl;
+    final depth = _target.depthStencilAttachment?.texture;
+    if (depth == null) {
+      throw Exception(
+        'RenderTarget must have a color or a depth-stencil attachment',
+      );
+    }
+    if (_target.depthStencilAttachment!.slice != 0 ||
+        _target.depthStencilAttachment!.mipLevel != 0 ||
+        depth.sampleCount != 1) {
+      throw UnsupportedError(
+        'A depth-only render target must be a single-sampled 2D texture '
+        'on the web backend',
+      );
+    }
+    final fbo = _gpuContext._framebufferFor(null, 0, 0, depth, () {
+      final fbo = gl.createFramebuffer();
+      if (fbo == null) {
+        throw StateError('Failed to create WebGL framebuffer');
+      }
+      gl.bindFramebuffer(web.WebGL2RenderingContext.FRAMEBUFFER, fbo);
+      _attachDepth(gl, depth);
+      // Fragment outputs go nowhere, and nothing reads color from it.
+      gl.drawBuffers([web.WebGL2RenderingContext.NONE.toJS].toJS);
+      gl.readBuffer(web.WebGL2RenderingContext.NONE);
+      final status = gl.checkFramebufferStatus(
+        web.WebGL2RenderingContext.FRAMEBUFFER,
+      );
+      // A lost context reports every framebuffer incomplete and ignores draws.
+      if (status != web.WebGL2RenderingContext.FRAMEBUFFER_COMPLETE &&
+          !gl.isContextLost()) {
+        throw Exception(
+          'Framebuffer incomplete (status 0x${status.toRadixString(16)})',
+        );
+      }
+      return fbo;
+    });
+    _fbo = fbo;
+    _targetHeight = depth.height;
+    gl.bindFramebuffer(web.WebGL2RenderingContext.FRAMEBUFFER, fbo);
+    gl.viewport(0, 0, depth.width, depth.height);
   }
 
   static void _attachColor(
