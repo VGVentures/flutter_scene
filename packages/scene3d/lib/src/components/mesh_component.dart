@@ -213,6 +213,7 @@ class MeshComponent extends Component {
           item.layers == node.layers &&
           item.renderOrder == node.renderOrder &&
           item.lightChannelMask == node.lightChannelMask &&
+          item.shadowChannelMask == node.shadowChannelMask &&
           item.shadowStatic == node.shadowStatic &&
           item.shadowCastingMode == node.shadowCastingMode &&
           item.receivesShadows == node.receivesShadows &&
@@ -248,6 +249,7 @@ class MeshComponent extends Component {
     final frustumCulled = node.frustumCulled;
     final layers = node.layers;
     final lightChannelMask = node.lightChannelMask;
+    final shadowChannelMask = node.shadowChannelMask;
     final highlightColor = node.highlightColor;
     for (var index = 0; index < _renderItems.length; index++) {
       final item = _renderItems[index];
@@ -269,6 +271,7 @@ class MeshComponent extends Component {
               item.shadowCastingMode != effectiveShadowMode ||
               item.primitiveCastsShadow != primitive.castsShadow ||
               item.lightChannelMask != lightChannelMask ||
+              item.shadowChannelMask != shadowChannelMask ||
               transformChanged ||
               skinChanged) &&
           (item.shadowStatic || node.shadowStatic) &&
@@ -280,6 +283,7 @@ class MeshComponent extends Component {
       item.layers = layers;
       item.renderOrder = node.renderOrder;
       item.lightChannelMask = lightChannelMask;
+      item.shadowChannelMask = shadowChannelMask;
       final isMoving =
           transformChanged ||
           skinDetached ||

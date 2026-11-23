@@ -295,6 +295,7 @@ int hashStaticShadowItem(RenderItem item) {
   // A caster's channels decide which lights it casts into, and winding flip
   // changes cull orientation in the depth pass.
   h = 0x3fffffff & (h * 31 + item.lightChannelMask);
+  h = 0x3fffffff & (h * 31 + item.shadowChannelMask);
   h = 0x3fffffff & (h * 31 + (item.nodeWindingFlipped ? 1 : 0));
   for (var i = 0; i < 16; i++) {
     h = 0x3fffffff & (h * 31 + _floatHash(t[i]));
@@ -713,7 +714,7 @@ class SpotShadowCache {
         if (!item.shadowStatic || !item.castsShadows || !item.visible) {
           continue;
         }
-        final itemChannels = item.lightChannelMask;
+        final itemChannels = item.lightChannelMask & item.shadowChannelMask;
         if ((itemChannels & staticEvalChannelMask) == 0) continue;
         if (!materialCastsDepthShadow(item.material)) continue;
         final itemHash = hashStaticShadowItem(item);
@@ -1319,7 +1320,7 @@ class PointShadowCache {
         if (!item.shadowStatic || !item.castsShadows || !item.visible) {
           continue;
         }
-        final itemChannels = item.lightChannelMask;
+        final itemChannels = item.lightChannelMask & item.shadowChannelMask;
         if ((itemChannels & staticEvalChannelMask) == 0) continue;
         if (!materialCastsDepthShadow(item.material)) continue;
         final itemHash = hashStaticShadowItem(item);
